@@ -35,6 +35,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# O adb escreve em UTF-8; sem isto os acentos do log chegam trocados ("N├úo").
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $Projeto = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Pacote  = 'br.com.mobizweb.pos'
 $Saida   = Join-Path $Projeto 'homologacao\evidencias'

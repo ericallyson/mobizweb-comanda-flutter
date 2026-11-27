@@ -121,23 +121,40 @@ def imagens_de(pasta, prefixo):
     return sorted(set(achadas))
 
 
+def normalizar(arq):
+    """Regrava a imagem em PNG/JPEG comum: foto de celular vem como MPO e
+    deitada (orientação no EXIF), que o PowerPoint não entende."""
+    from PIL import ImageOps
+    with Image.open(arq) as im:
+        foto = (im.format or '').upper() in ('JPEG', 'MPO')
+        im = ImageOps.exif_transpose(im)
+        buf = io.BytesIO()
+        if foto:
+            im.convert('RGB').save(buf, 'JPEG', quality=88)
+        else:
+            im.save(buf, 'PNG')
+    buf.seek(0)
+    return buf
+
+
 def encaixar(slide, arquivos, esq, topo, larg, alt, folga=60000):
     """Põe as imagens lado a lado dentro da caixa, sem deformar."""
+    postas = []
     if not arquivos:
-        return
+        return postas
     n = len(arquivos)
     cada = (larg - folga * (n + 1)) // n
     x = esq + folga
     for arq in arquivos:
-        fonte = arq if isinstance(arq, (str, bytes, os.PathLike)) else arq
-        with Image.open(fonte) as im:
+        arq = normalizar(arq)
+        with Image.open(arq) as im:
             w, h = im.size
-        if not isinstance(arq, (str, bytes, os.PathLike)):
-            arq.seek(0)
+        arq.seek(0)
         escala = min(cada / w, (alt - 2 * folga) / h)
         pw, ph = int(w * escala), int(h * escala)
-        slide.shapes.add_picture(arq, Emu(x + (cada - pw) // 2), Emu(topo + (alt - ph) // 2), Emu(pw), Emu(ph))
+        postas.append(slide.shapes.add_picture(arq, Emu(x + (cada - pw) // 2), Emu(topo + (alt - ph) // 2), Emu(pw), Emu(ph)))
         x += cada + folga
+    return postas
 
 
 def na_celula(slide, quadro, linha, arquivos):
@@ -177,9 +194,20 @@ def ler_operacoes(pasta):
                 linha = linha.strip()
                 if linha:
                     try:
-                        ops.append(json.loads(linha))
+                        op = json.loads(linha)
                     except ValueError:
-                        pass
+                        continue
+                    # O PowerShell antigo lia o log do adb na página de código
+                    # do console ("N├úo autorizada"): desfaz.
+                    for chave, valor in list(op.items()):
+                        if isinstance(valor, str) and any(c in valor for c in '├┬Ô'):
+                            for pagina in ('cp850', 'cp437'):
+                                try:
+                                    op[chave] = valor.encode(pagina).decode('utf-8')
+                                    break
+                                except (UnicodeEncodeError, UnicodeDecodeError):
+                                    pass
+                    ops.append(op)
     return sorted(ops, key=lambda o: o.get('at', 0))
 
 
@@ -330,7 +358,10 @@ PASSOS_ATIVACAO = [
 
 def trocar_por_imagem(slide, alvo, arquivo):
     """Põe a imagem no lugar da forma (mesma caixa, sem deformar) e a remove."""
-    encaixar(slide, [arquivo], alvo.left, alvo.top, alvo.width, alvo.height, folga=0)
+    for nova in encaixar(slide, [arquivo], alvo.left, alvo.top, alvo.width, alvo.height, folga=0):
+        # Mesma camada da forma trocada: o que estava por cima (número do
+        # passo, moldura) continua por cima.
+        alvo._element.addprevious(nova._element)
     alvo._element.getparent().remove(alvo._element)
 
 
@@ -396,7 +427,7 @@ def preencher_guia(modelo, dados, pasta, saida):
 
     # Telas: 2 caixas largas na seção 2 e 4 caixas em pé na seção 3.
     def tela(sid, prefixos, onde, descer=0, crescer=0):
-        arquivos = [a for p in prefixos for a in imagens_de(pasta, p)[:1]]
+        arquivos = next((imagens_de(pasta, p)[:1] for p in prefixos if imagens_de(pasta, p)), [])
         alvo = forma(s, sid)
         if arquivos:
             encaixar(s, arquivos, alvo.left, alvo.top + descer, alvo.width, alvo.height + crescer, folga=20000)
