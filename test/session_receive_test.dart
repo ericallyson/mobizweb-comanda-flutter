@@ -4,6 +4,7 @@
 // é nova; o pagamento parcial fica na tela com o novo restante e o total
 // fecha a mesa; cartão continua passando pelo TefLedger com os campos de TEF;
 // dinheiro exige o valor recebido; balcão divide em duas formas.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -322,12 +323,22 @@ class _Device {
   /// `true` = o lado nativo desenha o QR do tablet.
   bool drawsQr = false;
 
+  /// `true` = o app da Stone abre e NÃO responde (erro na tela dele, operador
+  /// volta): a espera só termina com `abandon`.
+  bool hangs = false;
+  Completer<Object?>? _waiting;
+
   Future<Object?> handle(MethodCall call) async {
     switch (call.method) {
       case 'launch':
         launched.add((call.arguments as Map)['uri'] as String);
+        if (hangs) return (_waiting = Completer<Object?>()).future;
         if (stoneReturn == null) throw PlatformException(code: 'abandoned');
         return stoneReturn;
+      case 'abandon':
+        _waiting?.completeError(PlatformException(code: 'abandoned'));
+        _waiting = null;
+        return null;
       case 'scanQr':
         scanPrompts.add((call.arguments as Map)['prompt'] as String?);
         if (scanError != null) throw PlatformException(code: scanError!, message: 'erro');
@@ -820,6 +831,43 @@ void main() {
     expect(find.byType(SessionScreen), findsOneWidget);
     expect(app.ledger.pending.single.state, 'unknown');
     expect(server.mutations, isEmpty);
+    await _unmount(tester);
+  });
+
+  testWidgets('voltou do app da Stone sem resposta: a espera é liberada sozinha e vira pendência a conferir', (
+    tester,
+  ) async {
+    final server = _Server();
+    final device = await _login(tester, server, stone: true);
+    device.hangs = true;
+    await _openReceive(tester);
+    await tester.tap(find.descendant(of: find.byType(BottomBar), matching: find.byType(Btn)).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Aguardando a maquininha…'), findsOneWidget);
+
+    // O app da Stone na frente; depois o operador volta sem deeplink de retorno.
+    for (final st in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(st);
+    }
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('Aguardando a maquininha…'), findsOneWidget);
+    for (final st in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(st);
+    }
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Aguardando a maquininha…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Aguardando a maquininha…'), findsNothing);
+    expect(find.text('Sem resposta da maquininha'), findsOneWidget);
+    expect(app.ledger.pending.single.state, 'unknown');
+    expect(app.stoneLog.entries.single.code, 'abandoned');
+    expect(server.mutations, isEmpty);
+    await tester.tap(find.widgetWithText(Btn, 'Entendi'));
+    await _settle(tester);
+    await tester.pumpAndSettle();
     await _unmount(tester);
   });
 

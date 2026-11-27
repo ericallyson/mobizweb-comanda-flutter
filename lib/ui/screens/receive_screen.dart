@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -88,7 +90,26 @@ class ReceiveScreen extends StatefulWidget {
   State<ReceiveScreen> createState() => _ReceiveScreenState();
 }
 
-class _ReceiveScreenState extends State<ReceiveScreen> {
+class _ReceiveScreenState extends State<ReceiveScreen> with WidgetsBindingObserver {
+  /// Quanto esperar pela resposta da Stone depois que o operador volta ao app.
+  static const _returnGrace = Duration(seconds: 3);
+  Timer? _returnTimer;
+
+  /// O app voltou para a frente com a cobrança ainda "na maquininha": a
+  /// resposta da Stone chega junto com a volta, então, se não veio em alguns
+  /// segundos, o operador saiu do app de pagamento sem concluir (erro na tela
+  /// da Stone, botão voltar). Solta a espera sozinho — o desfecho fica como
+  /// "conferir no app da Stone", igual ao botão "Voltei e nada aconteceu".
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _returnTimer?.cancel();
+    _returnTimer = null;
+    if (state != AppLifecycleState.resumed || !c.onTerminal) return;
+    _returnTimer = Timer(_returnGrace, () {
+      if (mounted && c.onTerminal) c.abandonTerminal();
+    });
+  }
+
   late final ReceiveController c;
   late final TextEditingController _amount;
   late final TextEditingController _cash;
@@ -109,6 +130,7 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final sale = widget.counter;
     final session = app.session.session;
     if (sale != null) {
@@ -143,6 +165,8 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
 
   @override
   void dispose() {
+    _returnTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     c.removeListener(_changed);
     app.api.online.removeListener(_changed);
     c.dispose();
@@ -419,7 +443,8 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
           Text('Aguardando a maquininha…', textAlign: TextAlign.center, style: T.s(17, w: T.bold, c: C.ink, h: 1.3)),
           const SizedBox(height: 6),
           Text(
-            'Conclua o pagamento de ${brl(c.terminalAmount)} no app da Stone. Esta tela volta sozinha.',
+            'Conclua o pagamento de ${brl(c.terminalAmount)} no app da Stone. Esta tela volta sozinha.\n'
+            'Se você saiu do app da Stone sem concluir, ela é liberada em alguns segundos.',
             textAlign: TextAlign.center,
             style: T.body(c: C.sub),
           ),
