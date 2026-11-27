@@ -80,14 +80,16 @@ $aparelhos = @(Rodar 'adb' @('devices') | Where-Object { $_ -match "`tdevice\s*$
 if ($aparelhos.Count -ne 1) { Falha "Esperava 1 maquininha ligada por USB; o adb vê $($aparelhos.Count)." }
 $Serial = ($aparelhos[0] -split "`t")[0]
 
-function Adb([string[]]$Argumentos) { return Rodar 'adb' (@('-s', $Serial) + $Argumentos) }
-function Prop($nome) { return ((Adb @('shell', 'getprop', $nome)) -join '').Trim() }
+# "NoAparelho" e não "Adb": o PowerShell não diferencia maiúsculas, e uma função
+# chamada Adb seria chamada no lugar do adb.exe (recursão sem fim).
+function NoAparelho([string[]]$Argumentos) { return Rodar 'adb' (@('-s', $Serial) + $Argumentos) }
+function Prop($nome) { return ((NoAparelho @('shell', 'getprop', $nome)) -join '').Trim() }
 
 $fabricante = Prop 'ro.product.manufacturer'
 $modelo     = Prop 'ro.product.model'
 $android    = Prop 'ro.build.version.release'
 Passo-Titulo "Maquininha: $fabricante $modelo (Android $android)"
-$versaoApp = ((Adb @('shell', 'dumpsys', 'package', $Pacote)) | Where-Object { $_ -match 'versionName=' } | Select-Object -First 1)
+$versaoApp = ((NoAparelho @('shell', 'dumpsys', 'package', $Pacote)) | Where-Object { $_ -match 'versionName=' } | Select-Object -First 1)
 if (-not $versaoApp) { Falha "O app $Pacote não está instalado na maquininha. Rode .\tool\maquininha.ps1." }
 Info "App instalado: $(("$versaoApp").Trim())"
 Gravar 'terminal.txt' @(
@@ -102,7 +104,7 @@ if (Test-Path $ArquivoOps) { foreach ($l in [IO.File]::ReadAllLines($ArquivoOps)
 
 function Colher-Operacoes {
     $novas = 0
-    foreach ($linha in (Adb @('logcat', '-d', '-v', 'raw', '-s', 'flutter:I'))) {
+    foreach ($linha in (NoAparelho @('logcat', '-d', '-v', 'raw', '-s', 'flutter:I'))) {
         $i = $linha.IndexOf('MOBIZ_STONE {')
         if ($i -lt 0) { continue }
         $json = $linha.Substring($i + 12).Trim()
@@ -127,9 +129,9 @@ function Mostrar-Ultima {
 function Fotografar($nome) {
     $remoto = '/sdcard/mobiz-homologacao.png'
     $local = Join-Path $Saida "$nome.png"
-    [void](Adb @('shell', 'screencap', '-p', $remoto))
-    [void](Adb @('pull', $remoto, $local))
-    [void](Adb @('shell', 'rm', '-f', $remoto))
+    [void](NoAparelho @('shell', 'screencap', '-p', $remoto))
+    [void](NoAparelho @('pull', $remoto, $local))
+    [void](NoAparelho @('shell', 'rm', '-f', $remoto))
     if ((Test-Path $local) -and ((Get-Item $local).Length -gt 0)) { Info "Tela salva: $nome.png"; return $true }
     Aviso 'Não consegui fotografar a tela (alguns apps da Stone bloqueiam a captura). Tire uma foto com o celular'
     Aviso "e salve em $Saida com o nome $nome.jpg."
