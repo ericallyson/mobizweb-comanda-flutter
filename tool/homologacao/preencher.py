@@ -401,7 +401,10 @@ def preencher_guia(modelo, dados, pasta, saida):
     por_texto(forma(s, 85).text_frame, ['Dúvidas? Suporte Parceiro:', 'Capitais e regiões', 'metropolitanas:',
                                         contato('capitais', 'telefone para capitais e regiões metropolitanas')])
     por_texto(forma(s, 103).text_frame, ['Demais localidades:', contato('demais', 'telefone para demais localidades')])
-    por_texto(forma(s, 104).text_frame, [contato('horario', 'horário de atendimento'), contato('site', 'site do parceiro')])
+    rodape = [str(sup.get(k) or '').strip() for k in ('horario', 'site')]
+    if not rodape[0]:
+        falta('Guia: horário de atendimento (campo "suporte.horario") — a linha foi omitida')
+    por_texto(forma(s, 104).text_frame, [r for r in rodape if r] or [''])
 
     por_texto(forma(s, 87).text_frame, f'1. Localizando o App {app}')
     por_texto(forma(s, 93).text_frame, f'Localize o App “{app}”')
