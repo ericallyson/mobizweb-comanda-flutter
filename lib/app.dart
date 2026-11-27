@@ -13,6 +13,7 @@ import 'stores/notifications.dart';
 import 'stores/payments.dart';
 import 'stores/session.dart';
 import 'stores/settings.dart';
+import 'stores/stone_log.dart';
 import 'stores/tables.dart';
 
 /// Raiz de dependências do app: um objeto de cada store/serviço, criado na
@@ -34,6 +35,7 @@ class App {
     required this.ledger,
     required this.notifications,
     required this.comandaLink,
+    required this.stoneLog,
   });
 
   final Native native;
@@ -51,6 +53,7 @@ class App {
   final TefLedger ledger;
   final NotificationsStore notifications;
   final ComandaLinkStore comandaLink;
+  final StoneLog stoneLog;
 
   static App? _instance;
   static App get instance => _instance!;
@@ -67,7 +70,8 @@ class App {
     final api = Api(client: client);
     final settings = Settings(store);
     api.baseUrl = settings.serverUrl;
-    final terminal = Terminal(native, settings);
+    final stoneLog = StoneLog(store);
+    final terminal = Terminal(native, settings, log: stoneLog);
     final auth = AuthStore(api, store);
     final a = App._(
       native: native,
@@ -85,6 +89,7 @@ class App {
       ledger: TefLedger(api, store, terminal, native),
       notifications: NotificationsStore(api),
       comandaLink: ComandaLinkStore(api),
+      stoneLog: stoneLog,
     );
     // 401 = token revogado: derruba a sessão local e a raiz volta ao login.
     api.onUnauthorized = auth.clearLocal;

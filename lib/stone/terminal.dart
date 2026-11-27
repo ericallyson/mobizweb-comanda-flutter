@@ -5,16 +5,20 @@ import '../core/native.dart';
 import '../print/receipt.dart';
 import '../print/render.dart';
 import '../stores/settings.dart';
+import '../stores/stone_log.dart';
 import 'stone_deeplink.dart';
 
 /// A maquininha: cobrança, estorno e impressora — tudo pelos apps da Stone
 /// (deeplink). Em aparelho sem Stone, o "modo demonstração" simula os dois
 /// para o fluxo poder ser exercitado.
 class Terminal {
-  Terminal(this._native, this._settings);
+  Terminal(this._native, this._settings, {this.log});
 
   final Native _native;
   final Settings _settings;
+
+  /// Histórico das operações (cobranças e estornos) feitas nos apps da Stone.
+  final StoneLog? log;
 
   /// O que a detecção automática achou neste aparelho. Pode dar falso
   /// negativo (o Android 11+ esconde de um app a existência de outros), por
@@ -63,26 +67,48 @@ class Terminal {
       if (raw == null) {
         return const StonePaymentResult(approved: false, code: '?', message: 'App de pagamento da Stone não encontrado neste aparelho.');
       }
-      return parsePaymentReturn(raw);
+      final result = parsePaymentReturn(raw);
+      await logPayment(result, requestedCents: amountCents, type: type);
+      return result;
     } on _Abandoned {
-      return const StonePaymentResult(
+      const result = StonePaymentResult(
         approved: false,
         code: 'abandoned',
         message: 'Não recebemos a resposta da maquininha.',
       );
+      await logPayment(result, requestedCents: amountCents, type: type);
+      return result;
     }
+  }
+
+  /// Anota a resposta de uma cobrança no histórico ([log]).
+  Future<void> logPayment(StonePaymentResult r, {int? requestedCents, StoneTransactionType? type}) async {
+    await log?.payment(
+      amountCents: r.amountCents ?? requestedCents ?? 0,
+      approved: r.approved,
+      code: r.code,
+      type: type?.wire,
+      message: r.approved ? r.type : r.failureMessage,
+      atk: r.atk,
+      authorizationCode: r.authorizationCode,
+      card: r.cardSummary,
+      installments: r.installmentCount,
+    );
   }
 
   /// Estorna uma transação aprovada (app de cancelamento da Stone).
   Future<StoneCancelResult> refund({required String atk, required int amountCents}) async {
     if (_demo) return const StoneCancelResult(success: true);
+    StoneCancelResult result;
     try {
       final raw = await _launch(buildCancelUri(atk: atk, amountCents: amountCents, returnScheme: Config.returnScheme));
       if (raw == null) return const StoneCancelResult(success: false, reason: 'indisponível');
-      return parseCancelReturn(raw);
+      result = parseCancelReturn(raw);
     } on _Abandoned {
-      return const StoneCancelResult(success: false, reason: 'sem resposta');
+      result = const StoneCancelResult(success: false, reason: 'sem resposta');
     }
+    await log?.cancel(atk: atk, amountCents: amountCents, success: result.success, reason: result.reason);
+    return result;
   }
 
   /// Segunda via do comprovante do cartão.

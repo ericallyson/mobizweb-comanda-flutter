@@ -232,7 +232,34 @@ R$ x,00 → conferir no PDV web o pagamento com TEF → repetir com R$ x,51
 Depois de aprovado, a distribuição é pelo TMS da Stone: o parceiro libera o
 app por lojista no Partner Hub e ele baixa sozinho no POS.
 
-## 4. Backend (Mobizweb)
+## 4. Evidências da homologação (Roteiro de Testes e Guia de Ativação)
+
+Os testes do Roteiro exigem passar o cartão no terminal — isso não se
+automatiza. O que é automático é **anotar e colher** o resultado:
+
+- **No app:** *Configurações › Maquininha › Operações da maquininha* lista
+  cada cobrança e estorno feito pelos apps da Stone, com data e hora, valor,
+  resultado, mensagem da Stone, **ATK** e autorização (nunca o número do
+  cartão). Dali se **estorna** uma cobrança aprovada (testes 005, 007 e 009) e
+  se tira a 2ª via. O estorno devolve o dinheiro pela maquininha, mas **não
+  apaga o pagamento da venda no Mobizweb** — ajuste pelo PDV web. Cada
+  operação também sai no log do Android como `MOBIZ_STONE {json}`
+  (`lib/stores/stone_log.dart`).
+- **No PC, pela USB:** `.\tool\homologacao.ps1` guia passo a passo, fotografa
+  a tela do terminal em cada teste, lê as operações do log e extrai o manifest
+  do APK (Teste 001). Gera `homologacao\evidencias` e `evidencias.zip` (fora
+  do git). `-Passo teste-004` refaz um passo; `-SoColher` só lê e empacota.
+- **Preenchimento:** `python tool/homologacao/preencher.py` põe tudo nos
+  modelos `.pptx` do Partner Hub, a partir das evidências e de um `dados.json`
+  (copie `tool/homologacao/dados.exemplo.json`: parceiro, StoneCode, terminal,
+  URLs, contatos, logo). O que faltar fica em branco e é listado no fim.
+
+Preparação dos testes: loja de testes, caixa aberto e **uma mesa com R$ 200,00
+ou mais em itens** — os testes são pagamentos parciais dela (0,51 · 0,55 ·
+5,00 · 100,00 em 2x · 80,00 no débito · 15,00 no Pix). O parcelamento do Teste
+006 é escolhido na tela da Stone (o app manda só `CREDIT`).
+
+## 5. Backend (Mobizweb)
 
 O app usa `/api/garcom/v1`, o mesmo contrato do PWA do garçom, já com os
 campos de TEF por deeplink (`docs/api-comanda.md` no Mobizweb). Dois pontos

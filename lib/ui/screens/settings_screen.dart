@@ -5,6 +5,7 @@ import '../../core/config.dart';
 import '../../print/receipt.dart';
 import '../../stores/payments.dart';
 import '../kit.dart';
+import 'stone_log_screen.dart';
 
 /// Configurações do APARELHO: impressão, maquininha, pagamentos pendentes de
 /// registro, "Fale conosco" (exigência da homologação Stone) e sobre.
@@ -243,6 +244,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: s.demoMode,
                       onChanged: s.setDemoMode,
                     ),
+                  const SizedBox(height: 6),
+                  Btn(
+                    'Operações da maquininha',
+                    kind: BtnKind.secondary,
+                    icon: Icons.receipt_long_outlined,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(builder: (_) => const StoneLogScreen()),
+                    ),
+                  ),
                 ]),
                 _section('Fale conosco', [
                   Text(Config.supportName, style: T.sm(w: T.semibold)),

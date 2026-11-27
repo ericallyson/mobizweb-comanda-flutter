@@ -365,4 +365,116 @@ void main() {
       expect(posts.map((r) => r.headers['Idempotency-Key']).toSet(), {'cart-key'});
     });
   });
+
+  group('histórico das operações da maquininha', () {
+    test('aprovada: guarda data, valor, tipo, ATK e autorização — e nunca o número do cartão', () async {
+      final t = await _boot(respond: (_) => _json(200, {'bill': {}}), stoneReturn: _approved);
+      await t.app.ledger.chargeAndRecord(
+        kind: 'session',
+        targetId: 's',
+        label: 'Mesa 1',
+        method: 'credit_card',
+        amount: 40.70,
+        type: StoneTransactionType.credit,
+      );
+      final e = t.app.stoneLog.entries.single;
+      expect(e.op, 'payment');
+      expect(e.ok, isTrue);
+      expect(e.amountCents, 4070);
+      expect(e.type, 'CREDIT');
+      expect(e.atk, '37820073187607');
+      expect(e.authorizationCode, '187607');
+      expect(e.card, 'MASTERCARD ****2166');
+      expect(e.at, greaterThan(0));
+      expect(e.canRefund, isTrue);
+      // Gravado no aparelho, sem o PAN.
+      expect(t.backend.values['stone_log'], contains('37820073187607'));
+      expect(t.backend.values['stone_log'], isNot(contains('627303')));
+    });
+
+    test('negada: fica no histórico com o código e a mensagem da Stone', () async {
+      final t = await _boot(
+        respond: (_) => _json(200, {}),
+        stoneReturn: 'mobizpos://pay-response?code=1&message=N%C3%A3o%20autorizada',
+      );
+      final outcome = await t.app.ledger.chargeAndRecord(
+        kind: 'session',
+        targetId: 's',
+        label: 'Mesa 1',
+        method: 'credit_card',
+        amount: 0.51,
+        type: StoneTransactionType.credit,
+      );
+      expect(outcome.status, ChargeStatus.declined);
+      expect(outcome.message, 'Não autorizada');
+      final e = t.app.stoneLog.entries.single;
+      expect(e.ok, isFalse);
+      expect(e.amountCents, 51);
+      expect(e.code, '1');
+      expect(e.message, 'Não autorizada');
+      expect(e.canRefund, isFalse);
+      expect(t.requests, isEmpty);
+    });
+
+    test('estorno pelo histórico: marca a cobrança como estornada e anota o estorno', () async {
+      final backend = MemoryBackend();
+      final t = await _boot(respond: (_) => _json(200, {'bill': {}}), stoneReturn: _approved, backend: backend);
+      await t.app.ledger.chargeAndRecord(
+        kind: 'session',
+        targetId: 's',
+        label: 'Mesa 1',
+        method: 'credit_card',
+        amount: 40.70,
+        type: StoneTransactionType.credit,
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
+        if (call.method == 'launch') {
+          t.launched.add((call.arguments as Map)['uri'] as String);
+          return 'mobizpos://cancel?success=true';
+        }
+        return null;
+      });
+      final r = await t.app.terminal.refund(atk: '37820073187607', amountCents: 4070);
+      expect(r.success, isTrue);
+      final cancel = Uri.parse(t.launched.last);
+      expect(cancel.scheme, 'cancel-app');
+      expect(cancel.queryParameters['atk'], '37820073187607');
+      expect(cancel.queryParameters['amount'], '4070');
+
+      final log = t.app.stoneLog.entries;
+      expect(log.map((e) => e.op), ['cancel', 'payment']);
+      expect(log.first.ok, isTrue);
+      expect(log.first.atk, '37820073187607');
+      expect(log.last.canceledAt, isNotNull);
+      expect(log.last.canRefund, isFalse);
+
+      // Sobrevive a reabrir o app.
+      final again = await _boot(respond: (_) => _json(200, {}), backend: backend);
+      expect(again.app.stoneLog.entries.length, 2);
+      expect(again.app.stoneLog.entries.last.canceledAt, isNotNull);
+    });
+
+    test('estorno recusado: a cobrança continua estornável', () async {
+      final t = await _boot(respond: (_) => _json(200, {'bill': {}}), stoneReturn: _approved);
+      await t.app.ledger.chargeAndRecord(
+        kind: 'session',
+        targetId: 's',
+        label: 'Mesa 1',
+        method: 'credit_card',
+        amount: 40.70,
+        type: StoneTransactionType.credit,
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        _channel,
+        (call) async => call.method == 'launch' ? 'mobizpos://cancel?success=false&reason=7011' : null,
+      );
+      final r = await t.app.terminal.refund(atk: '37820073187607', amountCents: 4070);
+      expect(r.success, isFalse);
+      final log = t.app.stoneLog.entries;
+      expect(log.first.op, 'cancel');
+      expect(log.first.ok, isFalse);
+      expect(log.first.code, '7011');
+      expect(log.last.canRefund, isTrue);
+    });
+  });
 }

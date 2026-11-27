@@ -224,6 +224,11 @@ class TefLedger extends ChangeNotifier {
     if (orphan != null && returnHost(orphan) == 'pay-response' && open.isNotEmpty) {
       final target = open.last;
       final result = parsePaymentReturn(orphan);
+      await _terminal.logPayment(
+        result,
+        requestedCents: toCents(target.amount),
+        type: terminalTypeFor(target.method),
+      );
       if (result.approved) {
         _applyApproval(target, result);
         target.lastError = target.kind == 'counter' ? 'Venda de balcão não concluída.' : 'Aguardando registro.';

@@ -52,3 +52,6 @@ android/key.properties*
 *.jks
 *.keystore
 /build/symbols/
+
+# Evidências da homologação da Stone (prints, ATKs e arquivos preenchidos)
+/homologacao/
